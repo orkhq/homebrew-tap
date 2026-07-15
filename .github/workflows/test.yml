@@ -18,6 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           brew update
-          brew install --formula ./Formula/ork.rb
-          brew test ./Formula/ork.rb
-          brew audit --formula ./Formula/ork.rb
+          brew tap orkhq/tap "$PWD"
+          brew install orkhq/tap/ork
+          brew test orkhq/tap/ork
+          brew audit --formula orkhq/tap/ork
