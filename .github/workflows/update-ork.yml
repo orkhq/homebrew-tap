@@ -1,0 +1,71 @@
+name: Update ork formula
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Ork release version, for example v0.1.0-dev.4
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download release assets and compute checksums
+        id: sums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/orkhq/ork/releases/download/$VERSION"
+
+          curl --fail --location --show-error --progress-bar \
+            --connect-timeout 15 \
+            --retry 3 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            "$base/ork_${VERSION}_Darwin_arm64.tar.gz" \
+            -o "ork_${VERSION}_Darwin_arm64.tar.gz"
+
+          curl --fail --location --show-error --progress-bar \
+            --connect-timeout 15 \
+            --retry 3 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            "$base/ork_${VERSION}_Darwin_x86_64.tar.gz" \
+            -o "ork_${VERSION}_Darwin_x86_64.tar.gz"
+
+          echo "arm64=$(shasum -a 256 "ork_${VERSION}_Darwin_arm64.tar.gz" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "x86_64=$(shasum -a 256 "ork_${VERSION}_Darwin_x86_64.tar.gz" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Update formula
+        env:
+          VERSION: ${{ inputs.version }}
+          ARM64_SHA: ${{ steps.sums.outputs.arm64 }}
+          X86_64_SHA: ${{ steps.sums.outputs.x86_64 }}
+        run: ruby scripts/update_formula.rb "$VERSION" "$ARM64_SHA" "$X86_64_SHA"
+
+      - name: Install and test formula
+        run: |
+          set -euo pipefail
+          brew update
+          brew install --formula ./Formula/ork.rb
+          brew test ./Formula/ork.rb
+          brew audit --formula ./Formula/ork.rb
+
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: update-ork-${{ inputs.version }}
+          title: Update ork to ${{ inputs.version }}
+          commit-message: Update ork to ${{ inputs.version }}
+          body: Automated formula update for orkhq/ork ${{ inputs.version }}.
